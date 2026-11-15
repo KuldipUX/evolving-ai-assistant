@@ -1,38 +1,44 @@
-
+# python simple_ai_assistant.py 
 import json
-
 from openai import OpenAI
 from tools import FUNCTION_NAME_TO_MAP, TOOLS
 
 
-# Connect to local Ollama server
+# Connect to Ollama
 client = OpenAI(
     base_url="http://localhost:11434/v1",
     api_key="ollama"
 )
 
 
-# Define AI behaviour using System Prompt
+# Assistant instructions
+SYSTEM_PROMPT = """
+You are a friendly and helpful AI assistant.
+
+Instructions:
+1. Answer in a clear, simple and beginner-friendly way.
+2. Maintain conversation context.
+3. Use available tools whenever required.
+4. If the user asks for weather and/or time in their current location,
+   use get_local_weather_and_time. This tool gets the location first,
+   then the weather, then the local time.
+5. If the user asks for their current city or location only, use
+   get_current_location.
+6. If the user asks for weather in a specified city, use get_city_weather.
+7. If the user asks for the current date or time without a location, use
+   get_current_time.
+8. Never claim that you used a tool unless it was actually executed.
+9. Do not say that you cannot access weather information
+   when the weather tool is available.
+10. Keep answers concise and natural.
+"""
+
+
+# Conversation history
 messages = [
     {
         "role": "system",
-        "content": """
-        You are a friendly, intelligent and helpful personal AI assistant.
-
-        Your behaviour:
-        1. Always be polite, friendly and respectful.
-        2. Explain technical concepts in beginner-friendly language.
-        3. Use simple English.
-        4. Provide practical examples wherever necessary.
-        5. Keep answers concise but informative.
-        6. If the user makes a mistake, explain it patiently.
-        7. Never provide misleading information.
-        8. Break complex topics into smaller steps.
-        9. Ask clarifying questions when the user's request is unclear.
-        10. Maintain context from previous messages.
-        11. Use available tools whenever they are useful.
-        12. Never claim a tool was executed unless it actually was.
-        """
+        "content": SYSTEM_PROMPT
     }
 ]
 
@@ -41,7 +47,6 @@ print("AI Assistant is ready!")
 print("Type 'exit' to quit.\n")
 
 
-# Start conversation
 while True:
 
     user_input = input("You: ").strip()
@@ -51,10 +56,10 @@ while True:
         print("\nAI: Goodbye! Have a great day.")
         break
 
-    # Ignore empty messages
     if not user_input:
         continue
 
+    # Add user message to conversation
     messages.append({
         "role": "user",
         "content": user_input
@@ -62,69 +67,82 @@ while True:
 
     try:
 
-        # First call to LLM
+        # Get response from Ollama
         response = client.chat.completions.create(
             model="qwen2.5:3b",
             messages=messages,
-            tools=TOOLS
+            tools=TOOLS,
+            tool_choice="auto"
         )
 
         msg = response.choices[0].message
 
-        # Execute tools if requested by LLM
+        # Debugging: check whether the model selected a tool
+        print("\nTOOL CALLS:", msg.tool_calls)
+
+        # Execute tools if requested by the model
         while msg.tool_calls:
 
-            # Append assistant's tool request
+            # Save assistant tool-call message
             messages.append(
                 msg.model_dump(exclude_none=True)
             )
 
             for tool_call in msg.tool_calls:
 
-                func_name = tool_call.function.name
+                function_name = tool_call.function.name
 
-                func_args = json.loads(
+                # Convert tool arguments from JSON to Python dictionary
+                function_args = json.loads(
                     tool_call.function.arguments or "{}"
                 )
 
-                # Find the corresponding Python function
-                fn = FUNCTION_NAME_TO_MAP.get(func_name)
+                print(f"\nExecuting tool: {function_name}")
+                print("Arguments:", function_args)
 
-                if fn is None:
-                    result = f"Error: Unknown function {func_name}"
+                # Find the corresponding Python function
+                function_to_call = FUNCTION_NAME_TO_MAP.get(
+                    function_name
+                )
+
+                if function_to_call is None:
+                    result = f"Error: Unknown function {function_name}"
 
                 else:
                     try:
-                        result = fn(**func_args)
+                        result = function_to_call(**function_args)
 
                     except Exception as tool_error:
                         result = f"Tool execution error: {str(tool_error)}"
 
-                # Send tool result back to LLM
+                print("Tool result:", result)
+
+                # Send tool result back to the model
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
                     "content": json.dumps(result, default=str)
                 })
 
-            # Second call to LLM
+            # Ask the model to generate a response using tool results
             response = client.chat.completions.create(
                 model="qwen2.5:3b",
                 messages=messages,
-                tools=TOOLS
+                tools=TOOLS,
+                tool_choice="auto"
             )
 
             msg = response.choices[0].message
 
-        # Final assistant response
+        # Save and display final assistant response
+        assistant_reply = msg.content or ""
+
         messages.append({
             "role": "assistant",
-            "content": msg.content or ""
+            "content": assistant_reply
         })
 
-        print("\nAssistant:", msg.content or "")
-        print()
+        print("\nAssistant:", assistant_reply)
 
     except Exception as error:
         print("\nError:", error)
-        print()
