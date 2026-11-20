@@ -1,14 +1,9 @@
 # python simple_ai_assistant.py 
 import json
-from openai import OpenAI
+from utilites import log
+from config import OLLAMA_BASE_URL, OLLAMA_MODEL
+from llm import stream_chat_completion
 from tools import FUNCTION_NAME_TO_MAP, TOOLS
-
-
-# Connect to Ollama
-client = OpenAI(
-    base_url="http://localhost:11434/v1",
-    api_key="ollama"
-)
 
 
 # Assistant instructions
@@ -45,6 +40,7 @@ messages = [
 
 print("AI Assistant is ready!")
 print("Type 'exit' to quit.\n")
+log(f"Using model {OLLAMA_MODEL} at {OLLAMA_BASE_URL}")
 
 
 while True:
@@ -66,35 +62,35 @@ while True:
     })
 
     try:
+        while True:
+            print("\nAssistant: ", end="", flush=True)
+            assistant_reply, tool_calls = stream_chat_completion(
+                messages,
+                TOOLS,
+            )
+            print()
 
-        # Get response from Ollama
-        response = client.chat.completions.create(
-            model="qwen2.5:3b",
-            messages=messages,
-            tools=TOOLS,
-            tool_choice="auto"
-        )
+            if not tool_calls:
+                messages.append({
+                    "role": "assistant",
+                    "content": assistant_reply
+                })
+                break
 
-        msg = response.choices[0].message
-
-        # Debugging: check whether the model selected a tool
-        print("\nTOOL CALLS:", msg.tool_calls)
-
-        # Execute tools if requested by the model
-        while msg.tool_calls:
-
-            # Save assistant tool-call message
             messages.append(
-                msg.model_dump(exclude_none=True)
+                {
+                    "role": "assistant",
+                    "content": assistant_reply or None,
+                    "tool_calls": tool_calls,
+                }
             )
 
-            for tool_call in msg.tool_calls:
-
-                function_name = tool_call.function.name
+            for tool_call in tool_calls:
+                function_name = tool_call["function"]["name"]
 
                 # Convert tool arguments from JSON to Python dictionary
                 function_args = json.loads(
-                    tool_call.function.arguments or "{}"
+                    tool_call["function"]["arguments"] or "{}"
                 )
 
                 print(f"\nExecuting tool: {function_name}")
@@ -120,29 +116,9 @@ while True:
                 # Send tool result back to the model
                 messages.append({
                     "role": "tool",
-                    "tool_call_id": tool_call.id,
+                    "tool_call_id": tool_call["id"],
                     "content": json.dumps(result, default=str)
                 })
-
-            # Ask the model to generate a response using tool results
-            response = client.chat.completions.create(
-                model="qwen2.5:3b",
-                messages=messages,
-                tools=TOOLS,
-                tool_choice="auto"
-            )
-
-            msg = response.choices[0].message
-
-        # Save and display final assistant response
-        assistant_reply = msg.content or ""
-
-        messages.append({
-            "role": "assistant",
-            "content": assistant_reply
-        })
-
-        print("\nAssistant:", assistant_reply)
 
     except Exception as error:
         print("\nError:", error)
