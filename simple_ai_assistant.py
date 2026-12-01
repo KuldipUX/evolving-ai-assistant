@@ -55,6 +55,8 @@ while True:
     if not user_input:
         continue
 
+    conversation_length = len(messages)
+
     # Add user message to conversation
     messages.append({
         "role": "user",
@@ -119,6 +121,11 @@ while True:
                     "tool_call_id": tool_call["id"],
                     "content": json.dumps(result, default=str)
                 })
+
+    except KeyboardInterrupt:
+        del messages[conversation_length:]
+        print("\n\n[Generation interrupted. Enter a new message to continue.]")
+        continue
 
     except Exception as error:
         print("\nError:", error)
