@@ -80,6 +80,7 @@ def test(user_query,documents,top_k=3):
 documents = load_document()
 documents = add_embeddings(documents)
 
+
 print(f"We have embedded {len(documents)} documents")
 
 user_query = "How many days I will get for maternity leave ?"

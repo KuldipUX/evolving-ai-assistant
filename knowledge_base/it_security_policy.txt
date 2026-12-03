@@ -1,0 +1,14 @@
+IT Security - Password Requirements
+Zorvex employee accounts must use passwords of at least 12 characters. Passwords must include a mix of uppercase letters, lowercase letters, numbers, and symbols.
+
+IT Security - Multifactor Authentication
+Multifactor authentication is required for email, the PeopleHub portal, VPN, cloud applications, and other systems containing company data.
+
+IT Security - Phishing
+Do not open unexpected attachments or approve urgent account changes requested by email. Report suspicious messages to the IT security team.
+
+IT Security - Data Handling
+Store company documents only in approved Zorvex systems. Do not upload confidential information to personal cloud storage or public AI tools.
+
+IT Security - Lost Devices
+Report lost or stolen laptops and mobile devices to IT support immediately so the device can be secured and, if necessary, remotely wiped.
