@@ -1,6 +1,23 @@
-
+import json
+import math
+import os
+from pathlib import Path
 import requests
 from datetime import datetime, timezone
+from openai import OpenAI
+
+from config import OLLAMA_API_KEY, OLLAMA_BASE_URL
+
+
+BASE_DIR = Path(__file__).resolve().parent
+VECTOR_STORE_FILE = Path(
+    os.getenv("VECTOR_STORE_FILE", str(BASE_DIR / "vector_store.json"))
+)
+EMBED_MODEL = os.getenv("EMBED_MODEL", "text-embedding-3-small")
+embedding_client = OpenAI(
+    base_url=OLLAMA_BASE_URL,
+    api_key=OLLAMA_API_KEY,
+)
 
 
 # Tool 1: Get current date and time
@@ -59,6 +76,58 @@ def get_local_weather_and_time():
         "local_time": local_time
     }
 
+
+# Tool 5: Search the vector store for relevant knowledge-base sections
+def search_knowledge_base(query, top_k=3):
+    if not query.strip():
+        raise ValueError("The search query cannot be empty.")
+    if not isinstance(top_k, int) or top_k <= 0:
+        raise ValueError("top_k must be a positive integer.")
+    if not VECTOR_STORE_FILE.is_file():
+        raise FileNotFoundError(
+            f"Vector store not found: {VECTOR_STORE_FILE}. "
+            "Run Code Snippets/chunk_search.py to create it."
+        )
+
+    with VECTOR_STORE_FILE.open("r", encoding="utf-8") as file:
+        chunks = json.load(file)
+    if not isinstance(chunks, list) or not chunks:
+        raise ValueError("The vector store does not contain any chunks.")
+
+    response = embedding_client.embeddings.create(
+        model=EMBED_MODEL,
+        input=query,
+    )
+    query_vector = response.data[0].embedding
+    query_norm = math.sqrt(sum(value * value for value in query_vector))
+
+    results = []
+    for chunk in chunks:
+        chunk_vector = chunk["vector"]
+        if len(query_vector) != len(chunk_vector):
+            raise ValueError(
+                "The query embedding and stored chunk embeddings have "
+                "different dimensions."
+            )
+
+        chunk_norm = math.sqrt(sum(value * value for value in chunk_vector))
+        if query_norm == 0 or chunk_norm == 0:
+            score = 0.0
+        else:
+            dot_product = sum(
+                query_value * chunk_value
+                for query_value, chunk_value in zip(query_vector, chunk_vector)
+            )
+            score = dot_product / (query_norm * chunk_norm)
+
+        results.append({
+            "source": chunk["source"],
+            "text": chunk["text"],
+            "score": float(score),
+        })
+
+    results.sort(key=lambda result: result["score"], reverse=True)
+    return results[:top_k]
 
 # Tools available to the AI model
 TOOLS = [
@@ -119,6 +188,23 @@ TOOLS = [
                 "required": []
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_knowledge_base",
+            "description": "Search the company knowledge base for relevant policy and process information. Use it to answer questions about company documents.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "The user's question about information in the company knowledge base."
+                    }
+                },
+                "required": ["query"]
+            }
+        }
     }
 ]
 
@@ -128,5 +214,6 @@ FUNCTION_NAME_TO_MAP = {
     "get_current_time": get_current_time,
     "get_current_location": get_current_location,
     "get_city_weather": get_city_weather,
-    "get_local_weather_and_time": get_local_weather_and_time
+    "get_local_weather_and_time": get_local_weather_and_time,
+    "search_knowledge_base": search_knowledge_base,
 }
